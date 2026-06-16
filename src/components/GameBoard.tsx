@@ -1,9 +1,9 @@
 import { useRef, useEffect, useCallback } from 'react'
-import { useGameStore } from '../store/gameStore'
+import { useBoardSession } from '../store/boardSession'
 import { COLOR_MAP, BOARD_SIZE } from '../types'
 import type { Cell, Position, BubbleColor, SpecialType } from '../types'
 import {
-  initBoard,
+  initBoard as engineInitBoard,
   swapCells,
   findAllMatches,
   getMatchResult,
@@ -16,13 +16,13 @@ import {
   shuffleBoard,
   updateTargets,
   checkWin,
-  getStars,
   cloneBoard,
   removeCells,
 } from '../utils/gameEngine'
 
 interface GameBoardProps {
   cellSize?: number
+  onGameEnd?: (result: 'win' | 'lose', movesLeftAfterMove: number, newRelax: number) => void
 }
 
 interface AnimatedCell {
@@ -35,26 +35,25 @@ interface AnimatedCell {
   isNew?: boolean
 }
 
-const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
+const GameBoard = ({ cellSize = 48, onGameEnd }: GameBoardProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const animationRef = useRef<number>(0)
   const animatedCellsRef = useRef<Map<string, AnimatedCell>>(new Map())
   const isProcessingRef = useRef(false)
 
+  const session = useBoardSession()
+
   const {
     board,
     setBoard,
-    currentLevel,
     selectedCell,
     setSelectedCell,
     movesLeft,
     decrementMoves,
-    setTargets,
     targets,
+    setTargets,
     relaxValue,
     setRelaxValue,
-    petMood,
-    setPetMood,
     isAnimating,
     setIsAnimating,
     gameStatus,
@@ -62,12 +61,11 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
     invalidSwaps,
     incrementInvalidSwaps,
     pushUndo,
-    comboCount,
     setComboCount,
-    updateLevelProgress,
-    shuffleCount,
+    setPetMood,
     useShuffle,
-  } = useGameStore()
+    config,
+  } = session
 
   const boardPixelSize = cellSize * BOARD_SIZE
   const padding = 4
@@ -468,11 +466,20 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
   }, [board, cellSize, selectedCell, drawBubble, drawObstacle])
 
   useEffect(() => {
-    if (currentLevel && gameStatus === 'playing' && board[0][0].color === null && !board[0][0].isObstacle) {
-      const newBoard = initBoard(currentLevel)
+    if (config && gameStatus === 'playing' && board[0][0].color === null && !board[0][0].isObstacle) {
+      const levelLike = {
+        id: 0,
+        moves: movesLeft,
+        colors: config.colors,
+        targets: targets,
+        obstacles: [],
+        shuffleLimit: config.shuffleLimit,
+        maxRelaxValue: config.maxRelaxValue,
+      }
+      const newBoard = engineInitBoard(levelLike)
       setBoard(newBoard)
     }
-  }, [currentLevel, gameStatus, board, setBoard])
+  }, [config, gameStatus, board, setBoard, movesLeft, targets])
 
   const animateSwap = useCallback(
     (pos1: Position, pos2: Position, onComplete: () => void) => {
@@ -768,8 +775,8 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
           animateDrop(drops, workingBoard, resolve)
         })
 
-        if (currentLevel) {
-          const { board: filledBoard, newCells } = fillBoard(workingBoard, currentLevel.colors)
+        if (config) {
+          const { board: filledBoard, newCells } = fillBoard(workingBoard, config.colors)
           workingBoard = filledBoard
 
           if (newCells.length > 0) {
@@ -827,14 +834,13 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
       }
 
       while (await processChain()) {
-        // 继续连锁
       }
 
       setComboCount(0)
 
       return { board: workingBoard, totalEliminated, specialCollected }
     },
-    [animateElimination, animateDrop, cellSize, currentLevel, render, setBoard, setComboCount, setPetMood]
+    [animateElimination, animateDrop, cellSize, config, render, setBoard, setComboCount, setPetMood]
   )
 
   const handleCellClick = useCallback(
@@ -885,7 +891,7 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
       setBoard(swappedBoard)
 
       if (bothSpecial) {
-        const { affectedPositions, isCrossBomb } = combineSpecials(swappedBoard, pos1, pos2)
+        const { affectedPositions } = combineSpecials(swappedBoard, pos1, pos2)
 
         if (affectedPositions.length > 0) {
           decrementMoves()
@@ -895,15 +901,15 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
           })
 
           const eliminatedColors = new Map<BubbleColor, number>()
-          let specialCollected = 0
+          let specialCollectedInCombo = 0
 
           affectedPositions.forEach((pos) => {
-            const cell = swappedBoard[pos.row][pos.col]
-            if (cell.color) {
-              eliminatedColors.set(cell.color, (eliminatedColors.get(cell.color) || 0) + 1)
+            const c = swappedBoard[pos.row][pos.col]
+            if (c.color) {
+              eliminatedColors.set(c.color, (eliminatedColors.get(c.color) || 0) + 1)
             }
-            if (cell.special) {
-              specialCollected++
+            if (c.special) {
+              specialCollectedInCombo++
             }
           })
 
@@ -912,19 +918,20 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
           const { board: finalBoard, totalEliminated } = await processMatches(swappedBoard)
           swappedBoard = finalBoard
 
-          const newTargets = updateTargets(targets, eliminatedColors, specialCollected)
+          const newTargets = updateTargets(targets, eliminatedColors, specialCollectedInCombo)
           setTargets(newTargets)
 
           const bonus = Math.floor((totalEliminated + affectedPositions.length) * 1.2)
-          const newRelax = Math.min((currentLevel?.maxRelaxValue || 100), relaxValue + bonus)
+          const maxRelax = config?.maxRelaxValue || 100
+          const newRelax = Math.min(maxRelax, relaxValue + bonus)
           setRelaxValue(newRelax)
 
           if (checkWin(newTargets)) {
-            const stars = getStars(movesLeft - 1, invalidSwaps, true)
-            updateLevelProgress(currentLevel?.id || 1, stars, newRelax)
             setGameStatus('win')
+            onGameEnd?.('win', movesLeft - 1, newRelax)
           } else if (movesLeft - 1 <= 0) {
             setGameStatus('lose')
+            onGameEnd?.('lose', movesLeft - 1, newRelax)
           }
         }
 
@@ -954,7 +961,7 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
 
       decrementMoves()
 
-      const { board: finalBoard, totalEliminated, specialCollected } = await processMatches(swappedBoard)
+      const { board: finalBoard, totalEliminated, specialCollected: specCollected } = await processMatches(swappedBoard)
 
       const eliminatedColors = new Map<BubbleColor, number>()
       matches.forEach((match) => {
@@ -965,25 +972,27 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
         }
       })
 
-      const newTargets = updateTargets(targets, eliminatedColors, specialCollected)
+      const newTargets = updateTargets(targets, eliminatedColors, specCollected)
       setTargets(newTargets)
 
       const bonus = Math.floor(totalEliminated * 1.2)
-      const newRelax = Math.min((currentLevel?.maxRelaxValue || 100), relaxValue + bonus)
+      const maxRelax = config?.maxRelaxValue || 100
+      const newRelax = Math.min(maxRelax, relaxValue + bonus)
       setRelaxValue(newRelax)
 
       if (checkWin(newTargets)) {
-        const stars = getStars(movesLeft - 1, invalidSwaps, true)
-        updateLevelProgress(currentLevel?.id || 1, stars, newRelax)
         setGameStatus('win')
+        onGameEnd?.('win', movesLeft - 1, newRelax)
       } else if (movesLeft - 1 <= 0) {
         setGameStatus('lose')
+        onGameEnd?.('lose', movesLeft - 1, newRelax)
       } else if (!hasValidMoves(finalBoard)) {
         if (useShuffle()) {
-          const shuffled = shuffleBoard(finalBoard, currentLevel?.colors || [])
+          const shuffled = shuffleBoard(finalBoard, config?.colors || [])
           setBoard(shuffled)
         } else {
           setGameStatus('lose')
+          onGameEnd?.('lose', movesLeft - 1, newRelax)
         }
       }
 
@@ -1011,12 +1020,11 @@ const GameBoard = ({ cellSize = 48 }: GameBoardProps) => {
       decrementMoves,
       incrementInvalidSwaps,
       invalidSwaps,
-      currentLevel,
+      config,
       setGameStatus,
-      updateLevelProgress,
+      onGameEnd,
       setPetMood,
       useShuffle,
-      shuffleBoard,
     ]
   )
 

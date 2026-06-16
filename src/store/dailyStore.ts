@@ -14,6 +14,7 @@ import type {
 import { BOARD_SIZE, DAILY_BADGE_ICONS } from '../types'
 import { generateDailyChallenge, getTodayString, getYesterdayString, getDailyStars } from '../utils/dailyChallenge'
 import type { DailyChallengeConfig } from '../types'
+import type { BoardSession } from './boardSession'
 
 interface DailyState {
   save: DailySave
@@ -61,6 +62,7 @@ interface DailyState {
   getTodayStars: () => 0 | 1 | 2 | 3
   getStreak: () => number
   getBadgeIcon: (dayOfWeek: number) => string
+  getBoardSession: () => BoardSession
 }
 
 const createEmptyBoard = (): Cell[][] => {
@@ -364,6 +366,53 @@ export const useDailyStore = create<DailyState>()(
 
       getBadgeIcon: (dayOfWeek: number): string => {
         return DAILY_BADGE_ICONS[dayOfWeek % DAILY_BADGE_ICONS.length]
+      },
+
+      getBoardSession: (): BoardSession => {
+        const s = get()
+        const cfg = s.config
+        return {
+          board: s.board,
+          movesLeft: s.movesLeft,
+          targets: s.targets,
+          relaxValue: s.relaxValue,
+          shuffleCount: s.shuffleCount,
+          undoStack: s.undoStack,
+          undoCount: s.undoCount,
+          petMood: s.petMood,
+          selectedCell: s.selectedCell,
+          isAnimating: s.isAnimating,
+          gameStatus: s.gameStatus === 'preview' ? 'idle' : s.gameStatus,
+          invalidSwaps: s.invalidSwaps,
+          usedUltimate: s.usedUltimate,
+          comboCount: s.comboCount,
+          config: cfg
+            ? {
+                colors: cfg.colors,
+                maxRelaxValue: cfg.maxRelaxValue,
+                shuffleLimit: 1,
+              }
+            : null,
+          setBoard: s.setBoard,
+          setMovesLeft: s.setMovesLeft,
+          setTargets: s.setTargets,
+          setRelaxValue: s.setRelaxValue,
+          setSelectedCell: s.setSelectedCell,
+          setIsAnimating: s.setIsAnimating,
+          setPetMood: s.setPetMood,
+          setGameStatus: (status) => s.setGameStatus(status === 'idle' ? 'preview' : status),
+          setComboCount: s.setComboCount,
+          decrementMoves: s.decrementMoves,
+          incrementInvalidSwaps: s.incrementInvalidSwaps,
+          pushUndo: s.pushUndo,
+          popUndo: s.popUndo,
+          useUndo: s.useUndo,
+          useShuffle: s.useShuffle,
+          useUltimate: (board?: Cell[][]) => {
+            if (!board) return false
+            return s.useUltimate(board)
+          },
+        }
       },
     }),
     {

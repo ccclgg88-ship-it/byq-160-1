@@ -11,6 +11,7 @@ import type {
   Position,
 } from '../types'
 import { BOARD_SIZE } from '../types'
+import type { BoardSession } from './boardSession'
 import levelsData from '../data/levels.json'
 
 const levels = levelsData as LevelConfig[]
@@ -57,6 +58,7 @@ interface GameState {
   resetLevel: () => void
   getLevelProgress: (levelId: number) => LevelProgress | undefined
   getAllLevels: () => LevelConfig[]
+  getBoardSession: () => BoardSession
 }
 
 const createEmptyBoard = (): Cell[][] => {
@@ -256,6 +258,50 @@ export const useGameStore = create<GameState>()(
       },
 
       getAllLevels: (): LevelConfig[] => levels,
+
+      getBoardSession: (): BoardSession => {
+        const s = get()
+        const currentLevel = s.currentLevel
+        return {
+          board: s.board,
+          movesLeft: s.movesLeft,
+          targets: s.targets,
+          relaxValue: s.relaxValue,
+          shuffleCount: s.shuffleCount,
+          undoStack: s.undoStack,
+          undoCount: s.undoCount,
+          petMood: s.petMood,
+          selectedCell: s.selectedCell,
+          isAnimating: s.isAnimating,
+          gameStatus: s.gameStatus,
+          invalidSwaps: s.invalidSwaps,
+          usedUltimate: s.usedUltimate,
+          comboCount: s.comboCount,
+          config: currentLevel
+            ? {
+                colors: currentLevel.colors,
+                maxRelaxValue: currentLevel.maxRelaxValue,
+                shuffleLimit: currentLevel.shuffleLimit,
+              }
+            : null,
+          setBoard: s.setBoard,
+          setMovesLeft: s.setMovesLeft,
+          setTargets: s.setTargets,
+          setRelaxValue: s.setRelaxValue,
+          setSelectedCell: s.setSelectedCell,
+          setIsAnimating: s.setIsAnimating,
+          setPetMood: s.setPetMood,
+          setGameStatus: s.setGameStatus,
+          setComboCount: s.setComboCount,
+          decrementMoves: s.decrementMoves,
+          incrementInvalidSwaps: s.incrementInvalidSwaps,
+          pushUndo: s.pushUndo,
+          popUndo: s.popUndo,
+          useUndo: s.useUndo,
+          useShuffle: s.useShuffle,
+          useUltimate: () => s.useUltimate(),
+        }
+      },
     }),
     {
       name: 'bubble-match-save',

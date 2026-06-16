@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useGameStore } from '../store/gameStore'
+import { useBoardSession } from '../store/boardSession'
 import { PET_PHRASES } from '../types'
 import { ultimateClearColor, getMostCommonColor } from '../utils/gameEngine'
 
@@ -7,19 +7,19 @@ const PetHelper = () => {
   const {
     petMood,
     relaxValue,
-    currentLevel,
     usedUltimate,
     useUltimate,
     board,
     setBoard,
     gameStatus,
     setPetMood,
-  } = useGameStore()
+    config,
+  } = useBoardSession()
 
   const [showPhrase, setShowPhrase] = useState(false)
   const [currentPhrase, setCurrentPhrase] = useState(PET_PHRASES[0])
 
-  const maxRelaxValue = currentLevel?.maxRelaxValue || 100
+  const maxRelaxValue = config?.maxRelaxValue || 100
   const relaxPercent = Math.min(100, (relaxValue / maxRelaxValue) * 100)
   const canUseUltimate = relaxValue >= maxRelaxValue && !usedUltimate && gameStatus === 'playing'
 
@@ -43,7 +43,7 @@ const PetHelper = () => {
     const mostCommon = getMostCommonColor(board)
     if (!mostCommon) return
 
-    if (useUltimate()) {
+    if (useUltimate(board)) {
       const { board: newBoard } = ultimateClearColor(board, mostCommon)
       setBoard(newBoard)
       setPetMood('cheer')
